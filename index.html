@@ -68,6 +68,28 @@
   .btn { margin-top:26px; pointer-events:auto; cursor:pointer; font-family:inherit; font-size:18px; font-weight:bold;
          padding:14px 34px; color:#22160a; background:#ffcf3d; border:none; border-bottom:5px solid #a4460b; border-radius:6px; }
   .btn:hover { background:#ffe07a; }
+  .btn.small { font-size:13px; padding:9px 20px; margin-top:12px; background:#8fb7d9; border-bottom-color:#3d5f7d; }
+  .btn.small:hover { background:#b6d3ec; }
+  .btn.hide { display:none; }
+
+  /* the block in your hand */
+  #hand { position:absolute; right:7%; bottom:-34px; width:170px; height:170px; perspective:700px; }
+  #hand .cube { position:absolute; left:25px; top:25px; width:120px; height:120px; transform-style:preserve-3d;
+                transform:rotateX(-24deg) rotateY(-38deg); }
+  #hand i { position:absolute; inset:0; background-size:100% 100%; image-rendering:pixelated; }
+  #hand .f { transform:translateZ(60px); filter:brightness(.9); }
+  #hand .r { transform:rotateY(90deg) translateZ(60px); filter:brightness(.72); }
+  #hand .t { transform:rotateX(90deg) translateZ(60px); }
+  #hand.swing .cube { animation:swing .22s ease-out; }
+  @keyframes swing { 0%  { transform:rotateX(-24deg) rotateY(-38deg); }
+                     40% { transform:translate(-34px,-46px) rotateX(-62deg) rotateY(-22deg); }
+                     100%{ transform:rotateX(-24deg) rotateY(-38deg); } }
+  @media (max-width: 820px) { #hand { display:none; } }
+
+  /* block name when you switch */
+  #itemName { position:absolute; left:50%; bottom:116px; transform:translateX(-50%); font-size:16px; font-weight:bold;
+              text-shadow:2px 2px 0 rgba(0,0,0,.7); opacity:0; transition:opacity .4s ease; white-space:nowrap; }
+  #itemName.show { opacity:1; transition:none; }
   #deadOverlay .title { color:#ff5a4d; text-shadow:0 5px 0 #6b0f0f, 0 9px 22px rgba(0,0,0,.6); }
 </style>
 </head>
@@ -81,7 +103,9 @@
     <span id="lootLine" style="opacity:.75">coal 0 · iron 0 · <span style="color:#7ff0f7">diamond 0</span></span><br>
     <span style="opacity:.6">every block: 50% BOOM</span>
   </div>
+  <div id="hand"><div class="cube"><i class="f"></i><i class="r"></i><i class="t"></i></div></div>
   <div id="cross"></div>
+  <div id="itemName"></div>
   <div id="toasts"></div>
   <div id="hearts"></div>
   <div id="hotbar"></div>
@@ -101,14 +125,16 @@
       <span>1-9 / scroll</span><span>pick block</span>
       <span>Space x2 / F</span><span>fly (again = you drop)</span>
       <span>Hit a villager</span><span>a gift... or BOOM</span>
+      <span>M</span><span>sound on / off</span>
       <span>Esc</span><span>pause</span>
     </div>
     <button class="btn" id="startBtn">CLICK TO PLAY</button>
+    <button class="btn small hide" id="newBtn">NEW WORLD</button>
   </div>
 
   <div class="overlay hidden" id="pauseOverlay">
     <div class="title" style="font-size:44px">PAUSED</div>
-    <div class="sub">Your world is still here. Nothing has exploded while you were away.</div>
+    <div class="sub">Your world is still here, and it's saved. Nothing has exploded while you were away.</div>
     <button class="btn" id="resumeBtn">BACK IN</button>
   </div>
 
@@ -176,6 +202,7 @@ function isBlocking(x,y,z){
 }
 
 // ------------------------------------------------------------- generation --
+let worldSeed = 1337;   // the first world is always the same one. NEW WORLD picks another.
 let seed = 1337;
 function rnd(){ seed = (seed*1664525 + 1013904223) & 0x7fffffff; return seed/0x7fffffff; }
 function hash2(x,z){
@@ -198,15 +225,17 @@ function fbm(x,z){
 const SEA = 18;
 function generateWorld(){
   world.fill(AIR);
+  seed = worldSeed;
+  const ox = (worldSeed - 1337) * 0.7311 % 5000, oz = (worldSeed - 1337) * 1.1393 % 5000;
   for (let x=0;x<WX;x++){
     for (let z=0;z<WZ;z++){
-      const n = fbm(x*0.035+10.5, z*0.035+4.5);
-      const hills = fbm(x*0.011, z*0.011);
+      const n = fbm(x*0.035+10.5+ox, z*0.035+4.5+oz);
+      const hills = fbm(x*0.011+ox, z*0.011+oz);
       let h = Math.floor(SEA + 2 + n*13 + hills*10);
       if (h < 3) h = 3;
       if (h > WY-8) h = WY-8;
       // low ground and patchy dunes get sand instead of grass
-      const beach = h <= SEA+2 || fbm(x*0.02+70.5, z*0.02+31.5) > 0.665;
+      const beach = h <= SEA+2 || fbm(x*0.02+70.5+ox, z*0.02+31.5+oz) > 0.665;
       for (let y=0;y<=h;y++){
         let b;
         if (y===0) b = BEDROCK;
@@ -227,7 +256,7 @@ function generateWorld(){
       }
       // caves, so there is something worth blowing into
       for (let y=2;y<h-2;y++){
-        const c = fbm(x*0.09+y*0.13, z*0.09-y*0.07);
+        const c = fbm(x*0.09+y*0.13+ox, z*0.09-y*0.07+oz);
         if (c > 0.66 && y < h-3) world[vidx(x,y,z)] = AIR;
       }
       // trees
@@ -402,7 +431,7 @@ function program(vs, fs){
   return p;
 }
 
-const SKY = [0.47, 0.71, 1.0];
+const SKY = [0.66, 0.82, 1.0];   // the colour at the horizon; far-away blocks fade into it
 
 const terrainProg = program(`
   attribute vec3 aPos;
@@ -431,6 +460,46 @@ const terrainProg = program(`
     c = mix(c, vec3(1.0), uFlash);
     float fog = clamp((vDist - 42.0) / 34.0, 0.0, 1.0);
     gl_FragColor = vec4(mix(c, uFogColor, fog), 1.0);
+  }`);
+
+// the sky: light at the horizon, deep blue up top, a square sun, blocky clouds
+const skyProg = program(`
+  attribute vec2 aPos;
+  varying vec2 vP;
+  void main(){ vP = aPos; gl_Position = vec4(aPos, 0.999, 1.0); }`, `
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
+  precision highp float;
+  #else
+  precision mediump float;
+  #endif
+  uniform vec3 uRight, uUp, uFwd, uEye, uHorizon;
+  uniform vec2 uScale;
+  uniform float uTime;
+  varying vec2 vP;
+  float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float vn(vec2 p){
+    vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+    return mix(mix(h21(i), h21(i+vec2(1.0,0.0)), f.x), mix(h21(i+vec2(0.0,1.0)), h21(i+vec2(1.0,1.0)), f.x), f.y);
+  }
+  void main(){
+    vec3 d = normalize(uFwd + uRight*vP.x*uScale.x + uUp*vP.y*uScale.y);
+    vec3 c = mix(uHorizon, vec3(0.30, 0.55, 0.97), pow(clamp(d.y, 0.0, 1.0), 0.6));
+    vec3 sd = normalize(vec3(0.45, 0.62, -0.64));
+    vec3 sr = normalize(cross(sd, vec3(0.0, 1.0, 0.0))), su = cross(sr, sd);
+    float sdot = dot(d, sd);
+    if (sdot > 0.0){
+      vec2 q = vec2(dot(d, sr), dot(d, su)) / sdot;
+      float m = max(abs(q.x), abs(q.y));
+      c += vec3(1.0, 0.9, 0.6) * 0.22 * exp(-m*5.0);
+      c = mix(c, vec3(1.0, 0.97, 0.82), step(m, 0.075));
+    }
+    if (d.y > 0.0){
+      float t = (110.0 - uEye.y) / d.y;
+      vec2 cell = floor((uEye.xz + d.xz*t) / 12.0 + vec2(uTime*0.08, 0.0));
+      float n = vn((cell+0.5)*0.22)*0.7 + vn((cell+0.5)*0.6 + 3.1)*0.3;
+      c = mix(c, vec3(1.0), step(0.56, n) * 0.85 * smoothstep(0.02, 0.16, d.y));
+    }
+    gl_FragColor = vec4(c, 1.0);
   }`);
 
 const partProg = program(`
@@ -468,6 +537,16 @@ const TL = {
   uFog: gl.getUniformLocation(terrainProg,"uFogColor"),
   uFlash: gl.getUniformLocation(terrainProg,"uFlash"),
 };
+const SL = {
+  aPos: gl.getAttribLocation(skyProg,"aPos"),
+  uRight: gl.getUniformLocation(skyProg,"uRight"), uUp: gl.getUniformLocation(skyProg,"uUp"),
+  uFwd: gl.getUniformLocation(skyProg,"uFwd"), uEye: gl.getUniformLocation(skyProg,"uEye"),
+  uHorizon: gl.getUniformLocation(skyProg,"uHorizon"), uScale: gl.getUniformLocation(skyProg,"uScale"),
+  uTime: gl.getUniformLocation(skyProg,"uTime"),
+};
+const skyVBO = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, skyVBO);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
 const PL = {
   aPos: gl.getAttribLocation(partProg,"aPos"),
   aColor: gl.getAttribLocation(partProg,"aColor"),
@@ -614,7 +693,22 @@ function buildChunk(ch){
 
 // ------------------------------------------------------------- audio ------
 let actx = null;
-function audioInit(){ if (!actx) actx = new (window.AudioContext||window.webkitAudioContext)(); }
+let master = null;      // every sound goes through this, so M can mute them all
+let muted = false;
+try { muted = localStorage.getItem("boomcraft-muted") === "1"; } catch (e) {}
+function audioInit(){
+  if (actx) return;
+  actx = new (window.AudioContext||window.webkitAudioContext)();
+  master = actx.createGain();
+  master.gain.value = muted ? 0 : 1;
+  master.connect(actx.destination);
+}
+function toggleMute(){
+  muted = !muted;
+  if (master) master.gain.value = muted ? 0 : 1;
+  try { localStorage.setItem("boomcraft-muted", muted ? "1" : "0"); } catch (e) {}
+  toast(muted ? "sound off" : "sound on", "#cfe9ff");
+}
 function noiseBuffer(dur){
   const n = (actx.sampleRate*dur)|0, buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
   for (let i=0;i<n;i++) d[i] = (Math.random()*2-1) * Math.pow(1 - i/n, 2);
@@ -630,14 +724,14 @@ function sfxBoom(dist){
   const g = actx.createGain();
   g.gain.setValueAtTime(0.75*vol, actx.currentTime);
   g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime+1.1);
-  src.connect(lp); lp.connect(g); g.connect(actx.destination); src.start();
+  src.connect(lp); lp.connect(g); g.connect(master); src.start();
   // low thump
   const o = actx.createOscillator(), og = actx.createGain();
   o.type="sine"; o.frequency.setValueAtTime(110, actx.currentTime);
   o.frequency.exponentialRampToValueAtTime(28, actx.currentTime+0.5);
   og.gain.setValueAtTime(0.6*vol, actx.currentTime);
   og.gain.exponentialRampToValueAtTime(0.001, actx.currentTime+0.6);
-  o.connect(og); og.connect(actx.destination); o.start(); o.stop(actx.currentTime+0.65);
+  o.connect(og); og.connect(master); o.start(); o.stop(actx.currentTime+0.65);
 }
 function blip(freq, dur, type, vol){
   if (!actx) return;
@@ -645,7 +739,7 @@ function blip(freq, dur, type, vol){
   o.type = type||"square"; o.frequency.setValueAtTime(freq, actx.currentTime);
   g.gain.setValueAtTime(vol||0.12, actx.currentTime);
   g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime+dur);
-  o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime+dur+0.02);
+  o.connect(g); g.connect(master); o.start(); o.stop(actx.currentTime+dur+0.02);
 }
 function sfxDig(){ blip(140 + Math.random()*60, 0.10, "square", 0.08); }
 function sfxPlace(){ blip(320 + Math.random()*80, 0.07, "triangle", 0.10); }
@@ -664,7 +758,7 @@ function sfxHrmm(dist){
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(vol, t+0.04);
   g.gain.exponentialRampToValueAtTime(0.001, t+0.36);
-  o.connect(lp); lp.connect(g); g.connect(actx.destination); o.start(t); o.stop(t+0.4);
+  o.connect(lp); lp.connect(g); g.connect(master); o.start(t); o.stop(t+0.4);
 }
 function sfxHiss(dur){
   if (!actx) return;
@@ -675,7 +769,20 @@ function sfxHiss(dur){
   const g = actx.createGain(), t = actx.currentTime;
   g.gain.setValueAtTime(0.03, t);
   g.gain.linearRampToValueAtTime(0.16, t+dur);
-  src.connect(hp); hp.connect(g); g.connect(actx.destination); src.start();
+  src.connect(hp); hp.connect(g); g.connect(master); src.start();
+}
+let stepBuf = null;
+function sfxStep(block, vol){
+  if (!actx) return;
+  if (!stepBuf) stepBuf = noiseBuffer(0.09);
+  const src = actx.createBufferSource(); src.buffer = stepBuf;
+  src.playbackRate.value = 0.85 + Math.random()*0.3;
+  const f = actx.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 0.9;
+  // grass and dirt thud, stone clicks, sand and gravel crunch
+  f.frequency.value = (block === STONE || block === COBBLE || block === TNT) ? 1700
+                    : (block === SAND || block === GRAVEL) ? 3000 : (block === PLANKS || block === LOG) ? 1100 : 750;
+  const g = actx.createGain(); g.gain.value = vol || 0.22;
+  src.connect(f); f.connect(g); g.connect(master); src.start();
 }
 function sfxJackpot(){ [660,880,1320].forEach((f,i)=> setTimeout(()=>blip(f,0.14,"triangle",0.12), i*70)); }
 
@@ -690,7 +797,8 @@ const player = {
 };
 const EYE = 1.62, PW = 0.32, PH = 1.8;
 
-const inventory = { [PLANKS]:32, [TNT]:5, [MEGA]:1 };
+const START_INVENTORY = { [PLANKS]:32, [TNT]:5, [MEGA]:1 };
+const inventory = { ...START_INVENTORY };
 const loot = { [COAL]:0, [IRON]:0, [DIAMOND]:0 };
 const HOTBAR = [GRASS, DIRT, STONE, COBBLE, SAND, LOG, PLANKS, LEAVES, TNT, MEGA];
 let selected = 6;
@@ -700,19 +808,37 @@ function surfaceY(x,z){
   for (let y=WY-1; y>0; y--) if (getBlock(x,y,z) !== AIR) return y+1;
   return 1;
 }
+// the nearest spot to the middle of the map with real ground on top (not a tree)
+function findSpawn(){
+  const cx = Math.floor(SPAWN.x), cz = Math.floor(SPAWN.z);
+  for (let r=0; r<14; r++)
+  for (let dx=-r; dx<=r; dx++) for (let dz=-r; dz<=r; dz++){
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+    const x = cx+dx, z = cz+dz, y = surfaceY(x,z), top = getBlock(x,y-1,z);
+    if (top === GRASS || top === SAND || top === DIRT || top === STONE) return { x, y, z };
+  }
+  return { x:cx, y:surfaceY(cx,cz), z:cz };
+}
 function respawn(){
   if (worldGone){
     worldGone = false;
+    worldSeed = 1 + Math.floor(Math.random()*1e9);   // a brand new world
     generateWorld();
     for (const c of chunks) c.dirty = true;
     inventory[MEGA] = 1;
   }
-  const sx = Math.floor(SPAWN.x), sz = Math.floor(SPAWN.z);
-  player.x = sx+0.5; player.z = sz+0.5;
-  player.y = surfaceY(sx,sz) + 0.2;
+  const sp = findSpawn();
+  player.x = sp.x+0.5; player.z = sp.z+0.5;
+  player.y = sp.y + 0.2;
   player.vx = player.vy = player.vz = 0;
   player.hp = 20; player.dead = false; player.fly = false;
-  player.yaw = Math.PI;   // look toward the TNT village
+  player.hurtT = 0; player.regenT = 0;
+  // look toward the TNT village
+  let vx = 0, vz = 0;
+  for (const h of villageHomes){ vx += h.x + 2.5; vz += h.z + 2.5; }
+  if (villageHomes.length){ vx /= villageHomes.length; vz /= villageHomes.length; }
+  player.yaw = Math.atan2(-(vx - player.x), -(vz - player.z));
+  player.pitch = -0.1;
   spawnVillagers();
   updateHUD();
 }
@@ -750,6 +876,7 @@ function movePlayer(dx,dy,dz){
 function damage(amount, reason){
   if (player.dead || amount <= 0) return;
   player.hp -= amount;
+  player.hurtT = 0;
   flashRed(Math.min(1, amount/12));
   sfxHurt();
   if (player.hp <= 0){
@@ -927,6 +1054,7 @@ const LUCKY_LINES = ["phew.", "clean break!", "no boom!", "safe!", "nice.", "sti
 const BOOM_LINES  = ["BOOM!", "KABOOM!", "THAT ONE WAS A BOMB", "OOPS", "50/50 SAYS NO"];
 
 function mine(){
+  swingHand();
   const hit = raycast(6);
   const vh = villagerRay(6);
   if (vh && (!hit || vh.t < hit.t)){ hitVillager(vh.v); return; }
@@ -983,6 +1111,7 @@ function place(){
   if (playerBoxCollides(player.x, player.y, player.z)){ world[vidx(x,y,z)] = oldB; return; }
   dirtyAround(x,z);
   inventory[type]--;
+  swingHand();
   sfxPlace();
   updateHUD();
 }
@@ -993,14 +1122,17 @@ function place(){
 const villagers = [];
 const VW = 0.3, VH = 1.9;     // half width, height
 
+function makeVillager(x, y, z, home){
+  return { x, y, z, vy:0, kx:0, kz:0,
+    yaw: Math.random()*Math.PI*2, home, tx:x, tz:z, wait: Math.random()*3, walk:0,
+    fuse:0, talk: 2 + Math.random()*10, onGround:false, phase:0, stride:0, bumps:0 };
+}
 function spawnVillagers(){
   villagers.length = 0;
   for (const h of villageHomes){
     for (const dx of [1.5, 3.5]){          // two outside each front door
       const x = h.x + dx, z = h.z - 0.5;
-      villagers.push({ x, y: surfaceY(Math.floor(x), Math.floor(z)), z, vy:0, kx:0, kz:0,
-        yaw: Math.random()*Math.PI*2, home:h, tx:x, tz:z, wait: Math.random()*3, walk:0,
-        fuse:0, talk: 2 + Math.random()*10, onGround:false, phase:0, stride:0, bumps:0 });
+      villagers.push(makeVillager(x, surfaceY(Math.floor(x), Math.floor(z)), z, h));
     }
   }
 }
@@ -1223,6 +1355,39 @@ function buildHotbar(){
     elHotbar.appendChild(d);
   });
 }
+const elHand = document.getElementById("hand");
+const elItemName = document.getElementById("itemName");
+const handFaces = {};
+let handBlock = -1, shownSel = -1, itemNameTimer = null;
+function tileURL(t){
+  const c = document.createElement("canvas");
+  c.width = c.height = TILE;
+  c.getContext("2d").drawImage(atlasCanvas, (t%4)*TILE, Math.floor(t/4)*TILE, TILE, TILE, 0, 0, TILE, TILE);
+  return "url(" + c.toDataURL() + ")";
+}
+function setHand(b){
+  if (b === handBlock) return;
+  handBlock = b;
+  elHand.style.visibility = b ? "visible" : "hidden";
+  if (!b) return;
+  if (!handFaces[b]) handFaces[b] = [tileURL(BLOCKS[b].tiles[2]), tileURL(BLOCKS[b].tiles[0])];
+  const [side, top] = handFaces[b];
+  elHand.querySelector(".f").style.backgroundImage = side;
+  elHand.querySelector(".r").style.backgroundImage = side;
+  elHand.querySelector(".t").style.backgroundImage = top;
+}
+function swingHand(){
+  elHand.classList.remove("swing");
+  void elHand.offsetWidth;          // restart the animation
+  elHand.classList.add("swing");
+}
+function showItemName(){
+  const b = HOTBAR[selected], n = inventory[b]||0;
+  elItemName.textContent = BLOCKS[b].name + (n ? "" : " (none left)");
+  elItemName.classList.add("show");
+  clearTimeout(itemNameTimer);
+  itemNameTimer = setTimeout(()=> elItemName.classList.remove("show"), 1100);
+}
 function updateHUD(){
   // hearts: 10 hearts, 20 hp
   let h = "";
@@ -1238,6 +1403,10 @@ function updateHUD(){
     slot.classList.toggle("zero", n === 0);
     slot.querySelector(".n").textContent = n > 0 ? n : "";
   });
+  const held = HOTBAR[selected];
+  setHand((inventory[held]||0) > 0 ? held : 0);
+  if (shownSel !== -1 && shownSel !== selected) showItemName();
+  shownSel = selected;
 
   document.getElementById("sMined").textContent = stats.mined;
   document.getElementById("sBooms").textContent = stats.booms;
@@ -1272,6 +1441,7 @@ addEventListener("keydown", e => {
     else lastSpaceTap = now;
   }
   if (e.code === "KeyF" && !paused) toggleFly();
+  if (e.code === "KeyM" && !wasDown) toggleMute();
   // down arrow: place the block you are holding
   if (e.code === "ArrowDown" && !wasDown && !paused && !player.dead) place();
   // double-tap left or right arrow: move along your inventory
@@ -1340,6 +1510,7 @@ function pauseGame(){
   paused = true;
   releaseAllKeys();
   exitPointerLock();
+  saveGame();
   if (!player.dead) document.getElementById("pauseOverlay").classList.remove("hidden");
 }
 function startGame(){
@@ -1354,11 +1525,110 @@ document.addEventListener("pointerlockchange", ()=>{
   if (document.pointerLockElement !== canvas) pauseGame();
 });
 document.getElementById("startBtn").onclick = startGame;
+// NEW WORLD asks twice, so nobody loses their world by accident
+let newWorldAsk = -1e9;
+document.getElementById("newBtn").onclick = ()=>{
+  const btn = document.getElementById("newBtn");
+  if (performance.now() - newWorldAsk > 3000){
+    newWorldAsk = performance.now();
+    btn.textContent = "SURE? YOUR WORLD GOES. CLICK AGAIN";
+    setTimeout(()=>{ btn.textContent = "NEW WORLD"; }, 3000);
+    return;
+  }
+  newWorld();
+  btn.textContent = "NEW WORLD";
+  startGame();
+};
 document.getElementById("resumeBtn").onclick = startGame;
 document.getElementById("respawnBtn").onclick = ()=>{
   document.getElementById("deadOverlay").classList.add("hidden");
   respawn(); startGame();
 };
+
+// ------------------------------------------------------------- saving -----
+// Your world is kept in this browser, so it is still there next time you play.
+const SAVE_KEY = "boomcraft-save-1";
+
+// long runs of the same block (all that air!) squash down to [block, count] pairs
+function rleEncode(arr){
+  const out = [];
+  for (let i=0; i<arr.length; ){
+    const v = arr[i]; let n = 1;
+    while (i+n < arr.length && arr[i+n] === v && n < 255) n++;
+    out.push(v, n); i += n;
+  }
+  return new Uint8Array(out);
+}
+function rleDecodeInto(u8, arr){
+  let k = 0;
+  for (let i=0; i+1<u8.length; i+=2){
+    if (k + u8[i+1] > arr.length) return false;
+    arr.fill(u8[i], k, k + u8[i+1]); k += u8[i+1];
+  }
+  return k === arr.length;
+}
+function bytesToB64(u8){
+  let str = "";
+  for (let i=0; i<u8.length; i+=0x8000) str += String.fromCharCode.apply(null, u8.subarray(i, i+0x8000));
+  return btoa(str);
+}
+function b64ToBytes(b64){
+  const str = atob(b64), u8 = new Uint8Array(str.length);
+  for (let i=0; i<str.length; i++) u8[i] = str.charCodeAt(i);
+  return u8;
+}
+
+function saveGame(){
+  if (worldGone || player.dead) return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 1, seed: worldSeed, world: bytesToB64(rleEncode(world)),
+      player: { x:player.x, y:player.y, z:player.z, yaw:player.yaw, pitch:player.pitch, hp:player.hp, fly:player.fly },
+      inventory, loot, stats, selected, homes: villageHomes,
+      villagers: villagers.filter(v => !(v.fuse > 0))
+        .map(v => ({ x:v.x, y:v.y, z:v.z, yaw:v.yaw, home: villageHomes.indexOf(v.home) })),
+    }));
+  } catch (e) {}
+}
+function loadGame(){
+  try {
+    const data = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (!data || data.v !== 1) return false;
+    if (!rleDecodeInto(b64ToBytes(data.world), world)) return false;
+    worldSeed = data.seed;
+    villageHomes.length = 0; villageHomes.push(...data.homes);
+    Object.assign(player, data.player, { vx:0, vy:0, vz:0, dead:false, onGround:false, hurtT:0, regenT:0 });
+    for (const k in inventory) delete inventory[k];
+    Object.assign(inventory, data.inventory);
+    Object.assign(loot, data.loot);
+    Object.assign(stats, data.stats);
+    selected = data.selected|0;
+    villagers.length = 0;
+    for (const sv of data.villagers){
+      const h = villageHomes[sv.home];
+      if (!h) continue;
+      const v = makeVillager(sv.x, sv.y, sv.z, h);
+      v.yaw = sv.yaw;
+      villagers.push(v);
+    }
+    return true;
+  } catch (e) { return false; }
+}
+function newWorld(){
+  worldSeed = 1 + Math.floor(Math.random()*1e9);
+  worldGone = false;
+  pendingBooms.length = 0;
+  generateWorld();
+  for (const c of chunks) c.dirty = true;
+  for (const k in inventory) delete inventory[k];
+  Object.assign(inventory, START_INVENTORY);
+  for (const k in loot) loot[k] = 0;
+  for (const k in stats) stats[k] = 0;
+  respawn();
+  saveGame();
+}
+setInterval(()=>{ if (!paused) saveGame(); }, 15000);
+addEventListener("pagehide", saveGame);
 
 // ------------------------------------------------------------- loop -------
 function resize(){
@@ -1369,9 +1639,10 @@ function resize(){
 }
 addEventListener("resize", resize);
 
+let viewFov = 1.28, stepDist = 0, handPhase = 0;
 function update(dt){
-  // queued chain-reaction TNT
-  for (let i=pendingBooms.length-1; i>=0; i--){
+  // queued chain-reaction TNT (it waits while you are paused)
+  if (!paused || player.dead) for (let i=pendingBooms.length-1; i>=0; i--){
     const p = pendingBooms[i];
     p.t -= dt;
     if (p.t <= 0){ pendingBooms.splice(i,1); explode(p.x, p.y, p.z, p.power); }
@@ -1410,6 +1681,7 @@ function update(dt){
   }
 
   const wasFalling = player.vy;
+  const ox = player.x, oz = player.z;
   player.onGround = false;
   movePlayer(player.vx*dt, 0, 0);
   movePlayer(0, 0, player.vz*dt);
@@ -1418,6 +1690,31 @@ function update(dt){
     damage(Math.round((-wasFalling - 18) * 0.9), "Fall damage. The explosion was just the delivery system.");
   }
   if (player.y < -6) damage(20, "You fell out of the world.");
+
+  // footsteps, and a thump when you land
+  const moved = Math.hypot(player.x-ox, player.z-oz);
+  const under = getBlock(Math.floor(player.x), Math.floor(player.y-0.1), Math.floor(player.z));
+  if (player.onGround && !player.fly){
+    if (wasFalling < -7) sfxStep(under, 0.45);
+    stepDist += moved;
+    if (stepDist > 1.7){ stepDist = 0; sfxStep(under); }
+    handPhase += moved * 2.2;
+  }
+
+  // health slowly comes back once you have not been hurt for a bit
+  player.hurtT = (player.hurtT||0) + dt;
+  if (player.hp < 20 && player.hurtT > 5){
+    player.regenT = (player.regenT||0) + dt;
+    if (player.regenT > 1.5){ player.regenT = 0; player.hp++; updateHUD(); }
+  }
+
+  // running stretches the view a little
+  const sprinting = (keys.ShiftLeft||keys.ShiftRight) && !player.fly && Math.hypot(player.vx, player.vz) > 6;
+  viewFov += ((sprinting ? 1.40 : 1.28) - viewFov) * Math.min(1, dt*8);
+
+  // the hand bobs while you walk
+  const bob = Math.min(1, Math.hypot(player.vx, player.vz) / 5) * (player.onGround ? 1 : 0.3);
+  elHand.style.transform = `translate(${Math.sin(handPhase)*7*bob}px, ${Math.abs(Math.cos(handPhase))*8*bob}px)`;
 }
 
 let prevT = performance.now();
@@ -1446,15 +1743,37 @@ function render(){
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
   const aspect = canvas.width / Math.max(1, canvas.height);
-  const proj = mat4Perspective(1.28, aspect, 0.08, 220);
+  const proj = mat4Perspective(viewFov, aspect, 0.08, 220);
   const sh = shake;
   const eye = [
     player.x + (Math.random()-0.5)*sh*0.6,
     player.y + EYE + (Math.random()-0.5)*sh*0.6,
     player.z + (Math.random()-0.5)*sh*0.6,
   ];
-  const view = mat4View(eye, camDir(), [0,1,0]);
+  const fwd = camDir();
+  const view = mat4View(eye, fwd, [0,1,0]);
   const mvp = mat4Mul(proj, view);
+
+  // --- sky (drawn first, behind everything)
+  const rl = Math.hypot(fwd[0], fwd[2]) || 1;
+  const right = [-fwd[2]/rl, 0, fwd[0]/rl];
+  const up = [ right[1]*fwd[2]-right[2]*fwd[1], right[2]*fwd[0]-right[0]*fwd[2], right[0]*fwd[1]-right[1]*fwd[0] ];
+  const th = Math.tan(viewFov/2);
+  gl.useProgram(skyProg);
+  gl.uniform3fv(SL.uRight, new Float32Array(right));
+  gl.uniform3fv(SL.uUp, new Float32Array(up));
+  gl.uniform3fv(SL.uFwd, new Float32Array(fwd));
+  gl.uniform3fv(SL.uEye, new Float32Array(eye));
+  gl.uniform3fv(SL.uHorizon, new Float32Array(SKY));
+  gl.uniform2f(SL.uScale, th*aspect, th);
+  gl.uniform1f(SL.uTime, performance.now()/1000);
+  gl.depthMask(false);
+  gl.bindBuffer(gl.ARRAY_BUFFER, skyVBO);
+  gl.enableVertexAttribArray(SL.aPos);
+  gl.vertexAttribPointer(SL.aPos, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disableVertexAttribArray(SL.aPos);
+  gl.depthMask(true);
 
   // --- terrain
   gl.useProgram(terrainProg);
@@ -1530,9 +1849,14 @@ function render(){
 }
 
 // ------------------------------------------------------------- boot -------
-generateWorld();
 buildHotbar();
-respawn();
+if (loadGame()){
+  document.getElementById("startBtn").textContent = "KEEP PLAYING";
+  document.getElementById("newBtn").classList.remove("hide");
+} else {
+  generateWorld();
+  respawn();
+}
 resize();
 for (const c of chunks) buildChunk(c);
 updateHUD();
